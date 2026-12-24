@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NoShorts</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="container" id="app">
+    <header class="header">
+      <div class="brand">
+        <img class="logo" src="../icons/icon48.png" alt="NoShorts icon" width="28" height="28" />
+        <div class="brand-text">
+          <h1>NoShorts</h1>
+          <span class="subtitle" id="status-label">Active on YouTube</span>
+        </div>
+      </div>
+      <label class="switch master-switch" aria-label="Enable NoShorts">
+        <input type="checkbox" id="toggle-enabled" checked />
+        <span class="slider"></span>
+      </label>
+    </header>
+
+    <section class="stats-bar" id="stats-bar" aria-live="polite">
+      <div class="stat">
+        <span class="stat-value" id="stat-sidebar">—</span>
+        <span class="stat-label">Sidebar</span>
+      </div>
+      <div class="stat">
+        <span class="stat-value" id="stat-feed">—</span>
+        <span class="stat-label">Feed / Reels</span>
+      </div>
+      <div class="stat">
+        <span class="stat-value" id="stat-menus">—</span>
+        <span class="stat-label">Menus</span>
+      </div>
+    </section>
+
+    <main class="controls" id="controls">
+      <label class="control-row" for="toggle-sidebar">
+        <div class="control-copy">
+          <span class="control-title">Hide Sidebar Shorts</span>
+          <span class="control-desc">Removes Shorts from expanded, mini, and mobile navigation</span>
+        </div>
+        <span class="switch">
+          <input type="checkbox" id="toggle-sidebar" checked />
+          <span class="slider"></span>
+        </span>
+      </label>
+
+      <label class="control-row" for="toggle-feed">
+        <div class="control-copy">
+          <span class="control-title">Strip Main Feed &amp; Shelves</span>
+          <span class="control-desc">Removes Shorts reels, feed cards, search results, and channel tabs</span>
+        </div>
+        <span class="switch">
+          <input type="checkbox" id="toggle-feed" checked />
+          <span class="slider"></span>
+        </span>
+      </label>
+
+      <label class="control-row" for="toggle-menus">
+        <div class="control-copy">
+          <span class="control-title">Clean Context Menus</span>
+          <span class="control-desc">Removes Shorts entries from 3-dot popups, Create menu, and player menu</span>
+        </div>
+        <span class="switch">
+          <input type="checkbox" id="toggle-menus" checked />
+          <span class="slider"></span>
+        </span>
+      </label>
+
+      <label class="control-row" for="toggle-redirect">
+        <div class="control-copy">
+          <span class="control-title">Redirect Shorts URLs</span>
+          <span class="control-desc">Opens /shorts/ links in the standard YouTube video player</span>
+        </div>
+        <span class="switch">
+          <input type="checkbox" id="toggle-redirect" checked />
+          <span class="slider"></span>
+        </span>
+      </label>
+    </main>
+
+    <footer class="footer">
+      <span id="tab-note">Changes apply immediately</span>
+      <span class="version">v1.0.0</span>
+    </footer>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>
