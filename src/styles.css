@@ -15,14 +15,10 @@
 
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) [data-noshorts-hidden="sidebar"],
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytd-guide-entry-renderer:has(> a#endpoint[title="Shorts"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytd-guide-entry-renderer:has(a[href="/shorts"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytd-guide-entry-renderer:has(a[href^="/shorts/"]),
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytd-guide-entry-renderer:has(a[href="/shorts"], a[href^="/shorts/"], a[href^="/shorts?"]),
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytd-mini-guide-entry-renderer[aria-label="Shorts"],
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytd-mini-guide-entry-renderer:has(a#endpoint[title="Shorts"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytd-mini-guide-entry-renderer:has(a[href="/shorts"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytd-mini-guide-entry-renderer:has(a[href^="/shorts/"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytm-pivot-bar-item-renderer:has(.pivot-shorts),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytm-pivot-bar-item-renderer:has([aria-label="Shorts"]) {
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytd-mini-guide-entry-renderer:has(a#endpoint[title="Shorts"], a[href="/shorts"], a[href^="/shorts/"], a[href^="/shorts?"]),
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytm-pivot-bar-item-renderer:has(.pivot-shorts, [aria-label="Shorts"]) {
   display: none !important;
 }
 
@@ -32,59 +28,97 @@ html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytm
 
 /* JS-marked feed/shelf elements */
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) [data-noshorts-hidden="feed"],
-/* Desktop Shorts shelves and wrapping sections */
+/* Explicit Shorts shelves (Desktop & Mobile) */
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-rich-shelf-renderer[is-shorts],
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-rich-section-renderer:has(ytd-reel-shelf-renderer),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-rich-section-renderer:has(grid-shelf-view-model ytm-shorts-lockup-view-model),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-rich-section-renderer:has(grid-shelf-view-model ytm-shorts-lockup-view-model-v2),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-rich-section-renderer:has(grid-shelf-view-model a[href^="/shorts/"]),
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-reel-shelf-renderer,
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) reel-shelf-view-model,
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) grid-shelf-view-model:has(ytm-shorts-lockup-view-model),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) grid-shelf-view-model:has(ytm-shorts-lockup-view-model-v2),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) grid-shelf-view-model:has(a[href^="/shorts/"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-item-section-renderer:has(> #contents > ytd-reel-shelf-renderer:only-child),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-item-section-renderer:has(> #contents > grid-shelf-view-model:only-child a[href^="/shorts/"]),
-/* Individual Shorts items in feeds, grids, search, and watch sidebar */
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytm-reel-shelf-renderer,
+/* View-model & channel shelves that contain Shorts and NO regular /watch videos (preserves mixed shelves) */
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) :is(grid-shelf-view-model, ytd-shelf-renderer):has(
+  ytm-shorts-lockup-view-model,
+  ytm-shorts-lockup-view-model-v2,
+  shorts-lockup-view-model,
+  shorts-lockup-view-model-v2,
+  ytd-shorts-lockup-view-model,
+  .shortsLockupViewModelHost,
+  ytd-reel-shelf-renderer,
+  a[href^="/shorts/"]
+):not(:has(a[href^="/watch"])),
+/* Wrapping rich sections (only when no regular /watch video shares the section) */
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) :is(ytd-rich-section-renderer, ytm-rich-section-renderer):has(
+  ytd-rich-shelf-renderer[is-shorts],
+  ytd-reel-shelf-renderer,
+  ytm-reel-shelf-renderer,
+  reel-shelf-view-model,
+  grid-shelf-view-model :is(
+    ytm-shorts-lockup-view-model,
+    ytm-shorts-lockup-view-model-v2,
+    shorts-lockup-view-model,
+    shorts-lockup-view-model-v2,
+    .shortsLockupViewModelHost,
+    a[href^="/shorts/"]
+  )
+):not(:has(a[href^="/watch"])),
+/* Single-shelf item section wrappers (Desktop & Mobile) */
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-item-section-renderer:has(> #contents > :is(ytd-reel-shelf-renderer, reel-shelf-view-model):only-child),
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-item-section-renderer:has(> #contents > grid-shelf-view-model:only-child :is(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, shorts-lockup-view-model, shorts-lockup-view-model-v2, .shortsLockupViewModelHost, a[href^="/shorts/"])):not(:has(a[href^="/watch"])),
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytm-item-section-renderer:has(> :is(ytm-reel-shelf-renderer, reel-shelf-view-model):only-child),
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytm-item-section-renderer:has(> grid-shelf-view-model:only-child :is(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, shorts-lockup-view-model, shorts-lockup-view-model-v2, a[href^="/shorts/"])):not(:has(a[href^="/watch"])),
+/* Direct Shorts lockup / reel item renderers */
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-reel-item-renderer,
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytm-shorts-lockup-view-model,
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytm-shorts-lockup-view-model-v2,
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-rich-item-renderer:has(a[href^="/shorts/"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-rich-item-renderer:has(ytm-shorts-lockup-view-model),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-rich-item-renderer:has(ytm-shorts-lockup-view-model-v2),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-rich-item-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-video-renderer:has(a[href^="/shorts/"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-video-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-grid-video-renderer:has(a[href^="/shorts/"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-grid-video-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-compact-video-renderer:has(a[href^="/shorts/"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-compact-video-renderer:has(ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) yt-lockup-view-model:has(a[href^="/shorts/"]),
-/* Channel Shorts tab */
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) shorts-lockup-view-model,
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) shorts-lockup-view-model-v2,
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-shorts-lockup-view-model,
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) .shortsLockupViewModelHost,
+/* Individual Shorts items in feeds, grids, search, watch sidebar, and mobile web */
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) :is(
+  ytd-rich-item-renderer,
+  ytd-video-renderer,
+  ytd-grid-video-renderer,
+  ytd-compact-video-renderer,
+  yt-lockup-view-model,
+  ytm-rich-item-renderer,
+  ytm-video-with-context-renderer,
+  ytm-compact-video-renderer
+):has(
+  a[href^="/shorts/"],
+  a[href="/shorts"],
+  ytm-shorts-lockup-view-model,
+  ytm-shorts-lockup-view-model-v2,
+  shorts-lockup-view-model,
+  shorts-lockup-view-model-v2,
+  ytd-shorts-lockup-view-model,
+  [overlay-style="SHORTS"],
+  [data-style="SHORTS"],
+  badge-shape[aria-label="Shorts"]
+),
+/* Channel Shorts tabs */
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) yt-tab-shape[tab-title="Shorts"],
-/* Mobile web Shorts shelves and cards */
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytm-reel-shelf-renderer,
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytm-rich-section-renderer:has(ytm-reel-shelf-renderer),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytm-rich-section-renderer:has(ytm-shorts-lockup-view-model),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytm-rich-section-renderer:has(ytm-shorts-lockup-view-model-v2),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytm-video-with-context-renderer:has(a[href^="/shorts/"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytm-compact-video-renderer:has(a[href^="/shorts/"]) {
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) yt-tab-shape[aria-label="Shorts"],
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) tp-yt-paper-tab[aria-label="Shorts"] {
   display: none !important;
 }
 
 /* ==========================================================================
    3. CONTEXT MENUS (3-dot Popups, Sheet Menus, Create Menu, Player Right-Click)
+   Scoped to actual popup/menu containers so generic list items are never touched.
    ========================================================================== */
 
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-menus="off"]) [data-noshorts-hidden="menus"],
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-menus="off"]) ytd-menu-navigation-item-renderer:has(a[href="/shorts"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-menus="off"]) ytd-menu-navigation-item-renderer:has(a[href^="/shorts/"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-menus="off"]) ytd-menu-service-item-renderer:has(a[href="/shorts"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-menus="off"]) ytd-menu-service-item-renderer:has(a[href^="/shorts/"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-menus="off"]) ytd-compact-link-renderer:has(a[href="/shorts"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-menus="off"]) ytd-compact-link-renderer:has(a[href^="/shorts/"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-menus="off"]) yt-list-item-view-model:has(a[href="/shorts"]),
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-menus="off"]) yt-list-item-view-model:has(a[href^="/shorts/"]) {
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-menus="off"]) :is(
+  ytd-popup-container,
+  tp-yt-iron-dropdown,
+  yt-sheet-view-model,
+  yt-contextual-sheet-layout,
+  ytd-menu-popup-renderer,
+  ytd-multi-page-menu-renderer
+) :is(
+  ytd-menu-navigation-item-renderer,
+  ytd-menu-service-item-renderer,
+  ytd-compact-link-renderer,
+  yt-list-item-view-model
+):has(a[href="/shorts"], a[href^="/shorts/"], a[href^="/shorts?"]) {
   display: none !important;
 }

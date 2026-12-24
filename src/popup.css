@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark light;
   --bg: #0f0f11;
   --surface: #18181b;
   --surface-hover: #222226;
@@ -13,6 +14,7 @@
 
 @media (prefers-color-scheme: light) {
   :root {
+    color-scheme: light;
     --bg: #f8f8fa;
     --surface: #ffffff;
     --surface-hover: #f4f4f5;
@@ -52,6 +54,10 @@ body {
 .container.is-disabled .controls {
   opacity: 0.45;
   pointer-events: none;
+}
+
+.container.is-disabled .control-row {
+  cursor: not-allowed;
 }
 
 .header {
@@ -169,9 +175,17 @@ body {
 }
 
 .switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
   opacity: 0;
-  width: 0;
-  height: 0;
+  cursor: pointer;
+}
+
+.switch input:disabled {
+  cursor: not-allowed;
 }
 
 .slider {
@@ -180,7 +194,7 @@ body {
   background: var(--track-off);
   border-radius: 999px;
   transition: background 0.18s ease;
-  cursor: pointer;
+  pointer-events: none;
 }
 
 .slider::before {
@@ -220,4 +234,13 @@ body {
 
 .version {
   font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .controls,
+  .control-row,
+  .slider,
+  .slider::before {
+    transition: none;
+  }
 }

@@ -9,17 +9,80 @@
     redirectShorts: true,
   });
 
-  // Matches "Short" or "Shorts" as whole words — intentionally avoids matching "Shortcut" / "Shortcuts".
+  // Matches "Short" or "Shorts" as whole words — intentionally avoids "Shortcut" / "Shortcuts".
   const SHORTS_WORD_RE = /\bshorts?\b/i;
   const EXACT_SHORTS_RE = /^shorts$/i;
-  const SHORTS_HREF_RE = /(?:^|youtube\.com)\/shorts(?:\/|\?|$)/i;
-  const SHORTS_PATH_ID_RE = /^\/shorts\/([A-Za-z0-9_-]{6,})(?:\/.*)?$/;
+  const SHORTS_SHELF_TITLE_RE = /^(?:shorts|shorts\s+remixing\b.*|trending\s+shorts)$/i;
+  const DURATION_FILTER_RE = /(?:<\s*\d+\s*min|\bunder\s+\d+\s*min)/i;
+  const SHORTS_HREF_RE = /^(?:https?:\/\/(?:www\.|m\.)?youtube\.com)?\/shorts(?:\/|\?|$)/i;
+  const SHORTS_PATH_ID_RE = /^\/shorts\/([A-Za-z0-9_-]{11})(?:\/)?$/;
   const SHORTS_HUB_PATH_RE = /^\/shorts\/?$/;
+
+  const SHORTS_LOCKUP_SELECTOR = [
+    'ytd-reel-item-renderer',
+    'ytm-shorts-lockup-view-model',
+    'ytm-shorts-lockup-view-model-v2',
+    'shorts-lockup-view-model',
+    'shorts-lockup-view-model-v2',
+    'ytd-shorts-lockup-view-model',
+    '.shortsLockupViewModelHost',
+  ].join(', ');
+
+  const SHORTS_BADGE_SELECTOR = [
+    'ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]',
+    'ytm-thumbnail-overlay-time-status-renderer[data-style="SHORTS"]',
+    '[overlay-style="SHORTS"]',
+    '[data-style="SHORTS"]',
+    'badge-shape[aria-label="Shorts"]',
+    'yt-thumbnail-overlay-badge-view-model [aria-label="Shorts"]',
+  ].join(', ');
+
+  const MENU_CONTAINER_SELECTOR = [
+    'ytd-popup-container',
+    'tp-yt-iron-dropdown',
+    'yt-sheet-view-model',
+    'yt-contextual-sheet-layout',
+    'ytd-menu-popup-renderer',
+    'ytd-multi-page-menu-renderer',
+  ].join(', ');
+
+  const EXCLUDED_DIALOG_SELECTOR = [
+    'ytd-add-to-playlist-renderer',
+    'ytd-playlist-add-to-option-renderer',
+    'ytd-search-filter-group-renderer',
+    'ytd-search-filter-renderer',
+  ].join(', ');
+
+  const SCAN_THROTTLE_MS = 80;
 
   let settings = { ...DEFAULT_SETTINGS };
   let settingsLoaded = false;
   let scanScheduled = false;
+  let throttleTimer = null;
+  let lastScanTime = 0;
+  let scanCount = 0;
+  let lastHref = window.location.href;
+  let lastRedirectedTarget = null;
   let observer = null;
+
+  function isExtensionContextValid() {
+    try {
+      return typeof chrome !== 'undefined' && Boolean(chrome.runtime && chrome.runtime.id);
+    } catch {
+      return false;
+    }
+  }
+
+  function sanitizeSettings(raw) {
+    const next = { ...DEFAULT_SETTINGS };
+    if (!raw || typeof raw !== 'object') return next;
+    for (const key of Object.keys(DEFAULT_SETTINGS)) {
+      if (typeof raw[key] === 'boolean') {
+        next[key] = raw[key];
+      }
+    }
+    return next;
+  }
 
   /**
    * Sync root <html> attributes so CSS rules in styles.css reflect settings immediately.
@@ -29,8 +92,10 @@
     if (!root) return;
 
     if (!settings.enabled) {
-      root.setAttribute('data-noshorts-disabled', 'true');
-    } else {
+      if (root.getAttribute('data-noshorts-disabled') !== 'true') {
+        root.setAttribute('data-noshorts-disabled', 'true');
+      }
+    } else if (root.hasAttribute('data-noshorts-disabled')) {
       root.removeAttribute('data-noshorts-disabled');
     }
 
@@ -41,8 +106,10 @@
 
   function toggleCategoryAttr(root, attrName, active) {
     if (active) {
-      root.removeAttribute(attrName);
-    } else {
+      if (root.hasAttribute(attrName)) {
+        root.removeAttribute(attrName);
+      }
+    } else if (root.getAttribute(attrName) !== 'off') {
       root.setAttribute(attrName, 'off');
     }
   }
@@ -50,17 +117,27 @@
   /**
    * Non-destructively hide an element so YouTube's Polymer/Lit runtime never throws
    * removeChild errors when recycling nodes across SPA navigations or popup menus.
+   * Preserves any pre-existing aria-hidden / inert state for exact restoration.
    */
   function hideElement(el, category) {
     if (!el || !(el instanceof Element)) return;
+
+    const alreadyHidden = 'noshortsHidden' in el.dataset;
+    if (!alreadyHidden) {
+      el.dataset.noshortsPrevAria = el.hasAttribute('aria-hidden')
+        ? el.getAttribute('aria-hidden')
+        : '__none__';
+      if (!el.inert) {
+        el.inert = true;
+        el.dataset.noshortsSetInert = '1';
+      }
+    }
+
     if (el.dataset.noshortsHidden !== category) {
       el.dataset.noshortsHidden = category;
     }
     if (el.getAttribute('aria-hidden') !== 'true') {
       el.setAttribute('aria-hidden', 'true');
-    }
-    if (!el.inert) {
-      el.inert = true;
     }
   }
 
@@ -70,9 +147,24 @@
    */
   function restoreElement(el) {
     if (!el || !(el instanceof Element)) return;
-    if ('noshortsHidden' in el.dataset) {
-      delete el.dataset.noshortsHidden;
+    if (!('noshortsHidden' in el.dataset)) return;
+
+    delete el.dataset.noshortsHidden;
+
+    if ('noshortsPrevAria' in el.dataset) {
+      const prevAria = el.dataset.noshortsPrevAria;
+      delete el.dataset.noshortsPrevAria;
+      if (prevAria === '__none__') {
+        el.removeAttribute('aria-hidden');
+      } else {
+        el.setAttribute('aria-hidden', prevAria);
+      }
+    } else {
       el.removeAttribute('aria-hidden');
+    }
+
+    if (el.dataset.noshortsSetInert === '1') {
+      delete el.dataset.noshortsSetInert;
       el.inert = false;
     }
   }
@@ -92,15 +184,36 @@
     document.querySelectorAll(selector).forEach(restoreElement);
   }
 
+  /**
+   * Fast-path check for any link pointing to YouTube Shorts.
+   * Uses native CSS substring matching to reject 99% of non-Short cards in O(1) JS work.
+   */
   function hasShortsHref(el) {
     if (el.matches('a[href]')) {
       const href = el.getAttribute('href') || '';
       if (SHORTS_HREF_RE.test(href)) return true;
     }
-    const links = el.querySelectorAll('a[href]');
+    if (!el.querySelector('a[href*="/shorts"]')) return false;
+
+    const links = el.querySelectorAll('a[href*="/shorts"]');
     for (const link of links) {
       const href = link.getAttribute('href') || '';
       if (SHORTS_HREF_RE.test(href)) return true;
+    }
+    return false;
+  }
+
+  function hasRegularWatchHref(el) {
+    const watchLinks = el.querySelectorAll(
+      'a[href^="/watch"], a[href^="https://www.youtube.com/watch"], a[href^="https://m.youtube.com/watch"], a[href^="https://youtube.com/watch"]'
+    );
+    for (const link of watchLinks) {
+      const card = link.closest(
+        'ytd-rich-item-renderer, ytd-video-renderer, ytd-grid-video-renderer, ytd-compact-video-renderer, yt-lockup-view-model, ytm-rich-item-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer'
+      );
+      if (!card || !card.querySelector(SHORTS_BADGE_SELECTOR)) {
+        return true;
+      }
     }
     return false;
   }
@@ -164,6 +277,7 @@
 
   function isShortsShelf(shelf) {
     if (shelf.hasAttribute('is-shorts')) return true;
+
     const tag = shelf.tagName.toLowerCase();
     if (
       tag === 'ytd-reel-shelf-renderer' ||
@@ -173,20 +287,21 @@
       return true;
     }
 
-    if (
-      shelf.querySelector(
-        'ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytd-reel-item-renderer'
-      )
-    ) {
-      return true;
-    }
-
-    if (hasShortsHref(shelf)) return true;
-
     const heading = shelf.querySelector(
       '#title, #title-text, h2, .yt-shelf-header-layout__title'
     );
-    if (heading && EXACT_SHORTS_RE.test(getNormalizedText(heading))) {
+    if (heading && SHORTS_SHELF_TITLE_RE.test(getNormalizedText(heading))) {
+      return true;
+    }
+
+    // For generic shelves (grid-shelf-view-model, ytd-rich-shelf-renderer, ytd-shelf-renderer),
+    // only treat the entire shelf as a Shorts shelf if it contains Shorts AND no regular /watch videos.
+    const containsShorts =
+      Boolean(shelf.querySelector(SHORTS_LOCKUP_SELECTOR)) ||
+      Boolean(shelf.querySelector('ytd-reel-shelf-renderer, ytm-reel-shelf-renderer, reel-shelf-view-model')) ||
+      hasShortsHref(shelf);
+
+    if (containsShorts && !hasRegularWatchHref(shelf)) {
       return true;
     }
 
@@ -195,17 +310,8 @@
 
   function isShortsVideoCard(card) {
     if (hasShortsHref(card)) return true;
-    if (
-      card.querySelector(
-        'ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2, ytd-thumbnail-overlay-time-status-renderer[overlay-style="SHORTS"]'
-      )
-    ) {
-      return true;
-    }
-    const badge = card.querySelector(
-      'badge-shape[aria-label="Shorts"], [overlay-style="SHORTS"]'
-    );
-    if (badge) return true;
+    if (card.querySelector(SHORTS_LOCKUP_SELECTOR)) return true;
+    if (card.querySelector(SHORTS_BADGE_SELECTOR)) return true;
     return false;
   }
 
@@ -215,14 +321,18 @@
       return;
     }
 
-    // 2a. Shorts reels & shelves (and their wrapping section containers so no empty row remains)
+    // 2a. Shorts reels & shelves (and wrapping section containers when no non-Shorts shelf shares them)
     const shelfSelectors = [
       'ytd-rich-shelf-renderer',
       'ytd-reel-shelf-renderer',
+      'ytd-shelf-renderer',
       'grid-shelf-view-model',
       'reel-shelf-view-model',
       'ytm-reel-shelf-renderer',
     ].join(', ');
+
+    const sectionStates = new Map();
+    const evaluatedWrappers = new Set();
 
     for (const shelf of root.querySelectorAll(shelfSelectors)) {
       const match = isShortsShelf(shelf);
@@ -232,25 +342,59 @@
         'ytd-rich-section-renderer, ytm-rich-section-renderer'
       );
       if (section) {
-        evaluateElement(section, 'feed', match);
+        evaluatedWrappers.add(section);
+        const state = sectionStates.get(section) || { hasMatch: false, hasNonMatch: false };
+        if (match) state.hasMatch = true;
+        else state.hasNonMatch = true;
+        sectionStates.set(section, state);
       }
 
       const itemSection = shelf.closest('ytd-item-section-renderer');
       if (itemSection) {
+        evaluatedWrappers.add(itemSection);
         const contents = itemSection.querySelector(':scope > #contents');
-        if (contents && contents.children.length === 1 && contents.contains(shelf)) {
-          evaluateElement(itemSection, 'feed', match);
-        }
+        const isSoleShortsShelf = Boolean(
+          match && contents && contents.children.length === 1 && contents.contains(shelf)
+        );
+        evaluateElement(itemSection, 'feed', isSoleShortsShelf);
+      }
+
+      const mobileItemSection = shelf.closest('ytm-item-section-renderer');
+      if (mobileItemSection) {
+        evaluatedWrappers.add(mobileItemSection);
+        const isSoleMobileShortsShelf = Boolean(
+          match && mobileItemSection.children.length === 1 && mobileItemSection.contains(shelf)
+        );
+        evaluateElement(mobileItemSection, 'feed', isSoleMobileShortsShelf);
       }
     }
 
-    // 2b. Individual Shorts cards across feeds, search, subscriptions, and watch sidebar
+    for (const [section, state] of sectionStates.entries()) {
+      const hideSection = state.hasMatch && !state.hasNonMatch && !hasRegularWatchHref(section);
+      evaluateElement(section, 'feed', hideSection);
+    }
+
+    // Restore any previously hidden wrapper sections recycled without Shorts shelves
+    const wrapperSelectors = [
+      'ytd-rich-section-renderer[data-noshorts-hidden="feed"]',
+      'ytm-rich-section-renderer[data-noshorts-hidden="feed"]',
+      'ytd-item-section-renderer[data-noshorts-hidden="feed"]',
+      'ytm-item-section-renderer[data-noshorts-hidden="feed"]',
+    ].join(', ');
+    for (const wrapper of root.querySelectorAll(wrapperSelectors)) {
+      if (!evaluatedWrappers.has(wrapper)) {
+        restoreElement(wrapper);
+      }
+    }
+
+    // 2b. Individual Shorts cards across feeds, search, subscriptions, watch sidebar, and mobile web
     const cardSelectors = [
       'ytd-rich-item-renderer',
       'ytd-video-renderer',
       'ytd-grid-video-renderer',
       'ytd-compact-video-renderer',
       'yt-lockup-view-model',
+      'ytm-rich-item-renderer',
       'ytm-video-with-context-renderer',
       'ytm-compact-video-renderer',
     ].join(', ');
@@ -260,22 +404,19 @@
     }
 
     // 2c. Direct Shorts lockup / reel item renderers
-    const directShortSelectors = [
-      'ytd-reel-item-renderer',
-      'ytm-shorts-lockup-view-model',
-      'ytm-shorts-lockup-view-model-v2',
-    ].join(', ');
-
-    for (const item of root.querySelectorAll(directShortSelectors)) {
+    for (const item of root.querySelectorAll(SHORTS_LOCKUP_SELECTOR)) {
       hideElement(item, 'feed');
     }
 
-    // 2d. Channel "Shorts" tabs & feed filter "Shorts" chips
+    // 2d. Channel "Shorts" tabs & feed filter "Shorts" chips (desktop + mobile)
     const tabAndChipSelectors = [
       'yt-tab-shape',
       'tp-yt-paper-tab',
       'yt-chip-cloud-chip-renderer',
+      'ytm-chip-cloud-chip-renderer',
       'chip-shape',
+      'yt-chip-shape',
+      'chip-view-model',
     ].join(', ');
 
     for (const el of root.querySelectorAll(tabAndChipSelectors)) {
@@ -295,15 +436,23 @@
      ======================================================================== */
 
   function isShortsMenuItem(item) {
+    if (item.closest(EXCLUDED_DIALOG_SELECTOR)) return false;
+
     if (hasShortsHref(item)) return true;
 
+    const text = getNormalizedText(item);
+    if (DURATION_FILTER_RE.test(text)) return false;
+
     const ariaLabel = (item.getAttribute('aria-label') || '').trim();
-    if (SHORTS_WORD_RE.test(ariaLabel)) return true;
+    if (ariaLabel && !DURATION_FILTER_RE.test(ariaLabel) && SHORTS_WORD_RE.test(ariaLabel)) {
+      return true;
+    }
 
     const titleAttr = (item.getAttribute('title') || '').trim();
-    if (SHORTS_WORD_RE.test(titleAttr)) return true;
+    if (titleAttr && !DURATION_FILTER_RE.test(titleAttr) && SHORTS_WORD_RE.test(titleAttr)) {
+      return true;
+    }
 
-    const text = getNormalizedText(item);
     if (SHORTS_WORD_RE.test(text)) return true;
 
     // Also inspect inner elements with aria-label/title (e.g. yt-list-item-view-model buttons)
@@ -311,7 +460,10 @@
     for (const child of labelled) {
       const cAria = child.getAttribute('aria-label') || '';
       const cTitle = child.getAttribute('title') || '';
-      if (SHORTS_WORD_RE.test(cAria) || SHORTS_WORD_RE.test(cTitle)) {
+      if (
+        (cAria && !DURATION_FILTER_RE.test(cAria) && SHORTS_WORD_RE.test(cAria)) ||
+        (cTitle && !DURATION_FILTER_RE.test(cTitle) && SHORTS_WORD_RE.test(cTitle))
+      ) {
         return true;
       }
     }
@@ -325,26 +477,34 @@
       return;
     }
 
-    // 3a. YouTube 3-dot popups, sheet dropdowns, Create (+) menu, multi-page menus
-    const menuItemSelectors = [
+    // 3a. Classic Polymer menu item renderers (inherently menu-scoped)
+    const dedicatedMenuSelectors = [
       'ytd-menu-service-item-renderer',
       'ytd-menu-navigation-item-renderer',
-      'ytd-compact-link-renderer',
-      'yt-list-item-view-model',
     ].join(', ');
 
-    for (const item of root.querySelectorAll(menuItemSelectors)) {
+    for (const item of root.querySelectorAll(dedicatedMenuSelectors)) {
       evaluateElement(item, 'menus', isShortsMenuItem(item));
     }
 
-    // 3b. Standalone tp-yt-paper-item inside popup menus (not already wrapped by a menu renderer)
+    // 3b. Generic list/link view-models ONLY inside actual popup/sheet/menu containers
+    //     (never touch playlists, search filters, or normal page lists!)
+    const containers = root.querySelectorAll(MENU_CONTAINER_SELECTOR);
+    for (const container of containers) {
+      const items = container.querySelectorAll('yt-list-item-view-model, ytd-compact-link-renderer');
+      for (const item of items) {
+        evaluateElement(item, 'menus', isShortsMenuItem(item));
+      }
+    }
+
+    // 3c. Standalone tp-yt-paper-item inside popup menus (not already wrapped by a menu renderer)
     const paperItems = root.querySelectorAll(
       'ytd-popup-container tp-yt-paper-item, tp-yt-paper-listbox tp-yt-paper-item, yt-sheet-view-model tp-yt-paper-item'
     );
     for (const item of paperItems) {
       if (
         item.closest(
-          'ytd-menu-service-item-renderer, ytd-menu-navigation-item-renderer, ytd-compact-link-renderer'
+          'ytd-menu-service-item-renderer, ytd-menu-navigation-item-renderer, ytd-compact-link-renderer, yt-list-item-view-model'
         )
       ) {
         continue;
@@ -352,7 +512,7 @@
       evaluateElement(item, 'menus', isShortsMenuItem(item));
     }
 
-    // 3c. HTML5 video player right-click context menu (.ytp-contextmenu)
+    // 3d. HTML5 video player right-click context menu (.ytp-contextmenu)
     const playerMenuItems = root.querySelectorAll('.ytp-contextmenu .ytp-menuitem');
     for (const item of playerMenuItems) {
       evaluateElement(item, 'menus', isShortsMenuItem(item));
@@ -360,26 +520,65 @@
   }
 
   /* ========================================================================
-     4. SHORTS URL REDIRECTION
+     4. SHORTS URL REDIRECTION (HARDENED SAME-ORIGIN)
      ======================================================================== */
 
-  function maybeRedirectShortsUrl() {
-    if (!settingsLoaded || !settings.enabled || !settings.redirectShorts) return;
+  /**
+   * Pure URL mapper that computes the safe same-origin redirect target for a Shorts URL,
+   * or returns null if the URL is not a redirectable Shorts route or is cross-origin.
+   */
+  function computeShortsRedirectUrl(rawUrl, currentOrigin) {
+    if (!rawUrl || typeof rawUrl !== 'string') return null;
 
-    const { pathname, search } = window.location;
-    const idMatch = pathname.match(SHORTS_PATH_ID_RE);
+    let parsed;
+    try {
+      parsed = new URL(rawUrl, currentOrigin);
+    } catch {
+      return null;
+    }
+
+    // Strictly enforce same-origin to prevent any open-redirect vector
+    if (parsed.origin !== currentOrigin) return null;
+
+    const idMatch = parsed.pathname.match(SHORTS_PATH_ID_RE);
     if (idMatch) {
       const videoId = idMatch[1];
-      const params = new URLSearchParams(search);
+      const params = new URLSearchParams(parsed.search);
       params.set('v', videoId);
-      const target = `/watch?${params.toString()}`;
-      window.location.replace(target);
-      return;
+      return `/watch?${params.toString()}${parsed.hash || ''}`;
     }
 
-    if (SHORTS_HUB_PATH_RE.test(pathname)) {
-      window.location.replace('/');
+    if (SHORTS_HUB_PATH_RE.test(parsed.pathname)) {
+      return '/';
     }
+
+    return null;
+  }
+
+  function pauseAllVideos() {
+    document.querySelectorAll('video').forEach((video) => {
+      try {
+        if (!video.paused) video.pause();
+      } catch {
+        // Ignore media playback errors during navigation
+      }
+    });
+  }
+
+  function maybeRedirectShortsUrl(candidateUrl) {
+    if (!settingsLoaded || !settings.enabled || !settings.redirectShorts) return false;
+
+    const sourceUrl = typeof candidateUrl === 'string' && candidateUrl.length > 0
+      ? candidateUrl
+      : window.location.href;
+    const target = computeShortsRedirectUrl(sourceUrl, window.location.origin);
+    if (!target) return false;
+    if (lastRedirectedTarget === target) return true;
+
+    lastRedirectedTarget = target;
+    pauseAllVideos();
+    window.location.replace(target);
+    return true;
   }
 
   /* ========================================================================
@@ -388,8 +587,16 @@
 
   function runFullScan() {
     scanScheduled = false;
+    lastScanTime = performance.now();
+    scanCount += 1;
+
+    if (window.location.href !== lastHref) {
+      lastHref = window.location.href;
+      lastRedirectedTarget = null;
+    }
+
     syncRootAttributes();
-    maybeRedirectShortsUrl();
+    if (maybeRedirectShortsUrl()) return;
 
     if (!document.body) return;
 
@@ -403,18 +610,61 @@
     scanContextMenus(document);
   }
 
-  function scheduleScan() {
-    if (scanScheduled) return;
-    scanScheduled = true;
-    requestAnimationFrame(runFullScan);
+  function scheduleFrame(cb) {
+    if (document.hidden) {
+      setTimeout(cb, 0);
+    } else {
+      requestAnimationFrame(cb);
+    }
+  }
+
+  function scheduleScan(immediate = false) {
+    if (immediate) {
+      if (throttleTimer !== null) {
+        clearTimeout(throttleTimer);
+        throttleTimer = null;
+      }
+      if (scanScheduled) return;
+      scanScheduled = true;
+      scheduleFrame(runFullScan);
+      return;
+    }
+
+    if (scanScheduled || throttleTimer !== null) return;
+
+    const elapsed = performance.now() - lastScanTime;
+    if (elapsed >= SCAN_THROTTLE_MS) {
+      scanScheduled = true;
+      scheduleFrame(runFullScan);
+    } else {
+      throttleTimer = setTimeout(() => {
+        throttleTimer = null;
+        if (!scanScheduled) {
+          scanScheduled = true;
+          scheduleFrame(runFullScan);
+        }
+      }, SCAN_THROTTLE_MS - elapsed);
+    }
+  }
+
+  /**
+   * Ignore high-frequency mutations inside the HTML5 video player (progress bar,
+   * timer ticks, captions) and live chat unless they occur inside .ytp-contextmenu.
+   */
+  function isIgnoredMutationTarget(node) {
+    const el = node instanceof Element ? node : node?.parentElement;
+    if (!el) return false;
+    if (el.closest('.ytp-contextmenu')) return false;
+    return Boolean(el.closest('.html5-video-player, .ytp-time-display, yt-live-chat-app'));
   }
 
   function startObserver() {
     if (observer) return;
     observer = new MutationObserver((mutations) => {
-      // Fast-path: ignore mutations caused exclusively by our own data-noshorts-* attributes.
       let relevant = false;
       for (const m of mutations) {
+        if (isIgnoredMutationTarget(m.target)) continue;
+
         if (m.type === 'childList' && (m.addedNodes.length > 0 || m.removedNodes.length > 0)) {
           relevant = true;
           break;
@@ -436,7 +686,7 @@
         }
       }
       if (relevant) {
-        scheduleScan();
+        scheduleScan(false);
       }
     });
 
@@ -445,7 +695,16 @@
       subtree: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ['href', 'title', 'aria-label', 'is-shorts', 'tab-title', 'style', 'hidden'],
+      attributeFilter: [
+        'href',
+        'title',
+        'aria-label',
+        'is-shorts',
+        'tab-title',
+        'hidden',
+        'overlay-style',
+        'data-style',
+      ],
     });
   }
 
@@ -471,72 +730,139 @@
     };
   }
 
-  function loadSettings() {
-    if (typeof chrome !== 'undefined' && chrome.storage && chrome.storage.sync) {
-      chrome.storage.sync.get(DEFAULT_SETTINGS, (stored) => {
-        settings = { ...DEFAULT_SETTINGS, ...stored };
-        settingsLoaded = true;
-        runFullScan();
-      });
+  async function loadSettings() {
+    if (isExtensionContextValid() && chrome.storage && chrome.storage.sync) {
+      try {
+        const stored = await chrome.storage.sync.get(DEFAULT_SETTINGS);
+        settings = sanitizeSettings(stored);
+      } catch {
+        settings = { ...DEFAULT_SETTINGS };
+      }
 
-      chrome.storage.onChanged.addListener((changes, areaName) => {
-        if (areaName !== 'sync') return;
-        for (const [key, { newValue }] of Object.entries(changes)) {
-          if (key in DEFAULT_SETTINGS && typeof newValue === 'boolean') {
-            settings[key] = newValue;
+      try {
+        chrome.storage.onChanged.addListener((changes, areaName) => {
+          if (areaName !== 'sync') return;
+          for (const [key, change] of Object.entries(changes)) {
+            if (key in DEFAULT_SETTINGS && typeof change?.newValue === 'boolean') {
+              settings[key] = change.newValue;
+            }
           }
-        }
-        settingsLoaded = true;
-        runFullScan();
-      });
-    } else {
-      settingsLoaded = true;
-      runFullScan();
+          settingsLoaded = true;
+          runFullScan();
+        });
+      } catch {
+        // Ignore if context was invalidated mid-init
+      }
     }
+
+    settingsLoaded = true;
+    runFullScan();
   }
 
   function registerMessageListener() {
-    if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onMessage) {
-      chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-        if (msg && msg.type === 'NOSHORTS_GET_STATS') {
-          sendResponse({ stats: getStats(), settings });
-        }
-      });
-    }
+    if (!isExtensionContextValid() || !chrome.runtime.onMessage) return;
+
+    chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+      // Defense-in-depth: only accept messages from our own extension
+      if (sender && sender.id && sender.id !== chrome.runtime.id) {
+        return;
+      }
+      if (!msg || typeof msg !== 'object') return;
+
+      if (msg.type === 'NOSHORTS_GET_STATS') {
+        sendResponse({ stats: getStats(), settings: { ...settings } });
+        return;
+      }
+
+      if (msg.type === 'NOSHORTS_APPLY_SETTINGS' && msg.settings) {
+        settings = sanitizeSettings(msg.settings);
+        settingsLoaded = true;
+        runFullScan();
+        sendResponse({ stats: getStats(), settings: { ...settings } });
+      }
+    });
   }
 
-  // YouTube SPA navigation & context menu triggers
-  window.addEventListener('yt-navigate-start', () => {
-    maybeRedirectShortsUrl();
-    scheduleScan();
+  // YouTube desktop & mobile SPA navigation hooks
+  window.addEventListener('yt-navigate-start', (ev) => {
+    const targetUrl = typeof ev?.detail?.url === 'string' ? ev.detail.url : undefined;
+    maybeRedirectShortsUrl(targetUrl);
+    scheduleScan(true);
   });
   window.addEventListener('yt-navigate-finish', () => {
     maybeRedirectShortsUrl();
-    scheduleScan();
+    scheduleScan(true);
   });
-  window.addEventListener('yt-page-data-updated', scheduleScan);
+  window.addEventListener('yt-page-data-updated', () => scheduleScan(false));
+  window.addEventListener('state-navigateend', () => {
+    maybeRedirectShortsUrl();
+    scheduleScan(true);
+  });
   window.addEventListener('popstate', () => {
     maybeRedirectShortsUrl();
-    scheduleScan();
+    scheduleScan(true);
   });
+  if (typeof window.navigation !== 'undefined' && window.navigation?.addEventListener) {
+    window.navigation.addEventListener('currententrychange', () => {
+      maybeRedirectShortsUrl();
+      scheduleScan(true);
+    });
+  }
+
+  // Context menu & click triggers
   window.addEventListener('contextmenu', () => {
-    // Re-scan immediately after right-click opens YouTube's custom player context menu
-    setTimeout(scheduleScan, 0);
-    setTimeout(scheduleScan, 60);
+    setTimeout(() => scheduleScan(true), 0);
+    setTimeout(() => scheduleScan(true), 60);
   }, true);
+
   window.addEventListener('click', (ev) => {
-    // Re-scan when a 3-dot menu button or topbar menu button is clicked
     const target = ev.target;
+    if (!(target instanceof Element)) return;
+
+    // Intercept plain left-clicks on /shorts/<id> links when redirectShorts is enabled
     if (
-      target instanceof Element &&
+      settingsLoaded &&
+      settings.enabled &&
+      settings.redirectShorts &&
+      !ev.defaultPrevented &&
+      ev.button === 0 &&
+      !ev.metaKey &&
+      !ev.ctrlKey &&
+      !ev.shiftKey &&
+      !ev.altKey
+    ) {
+      const anchor = target.closest('a[href*="/shorts"]');
+      if (anchor && anchor.target !== '_blank') {
+        const href = anchor.getAttribute('href') || '';
+        const redirectTarget = computeShortsRedirectUrl(href, window.location.origin);
+        if (redirectTarget) {
+          ev.preventDefault();
+          ev.stopImmediatePropagation();
+          pauseAllVideos();
+          window.location.assign(redirectTarget);
+          return;
+        }
+      }
+    }
+
+    // Re-scan when a 3-dot menu button or topbar menu button is clicked
+    if (
       target.closest(
         'ytd-menu-renderer, yt-icon-button, button[aria-haspopup], ytd-topbar-menu-button-renderer, .ytp-button'
       )
     ) {
-      setTimeout(scheduleScan, 0);
-      setTimeout(scheduleScan, 80);
+      setTimeout(() => scheduleScan(true), 0);
+      setTimeout(() => scheduleScan(true), 80);
     }
   }, true);
+
+  // Expose pure test helpers ONLY when explicitly run inside our automated test harness
+  if (window.__NOSHORTS_TEST_MODE__ === true) {
+    window.__NOSHORTS_TEST_API__ = Object.freeze({
+      computeShortsRedirectUrl,
+      getScanCount: () => scanCount,
+    });
+  }
 
   // Initialize immediately at document_start
   syncRootAttributes();

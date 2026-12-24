@@ -16,9 +16,15 @@
           <span class="subtitle" id="status-label">Active on YouTube</span>
         </div>
       </div>
-      <label class="switch master-switch" aria-label="Enable NoShorts">
-        <input type="checkbox" id="toggle-enabled" checked />
-        <span class="slider"></span>
+      <label class="switch master-switch" for="toggle-enabled">
+        <input
+          type="checkbox"
+          id="toggle-enabled"
+          role="switch"
+          aria-label="Enable NoShorts"
+          checked
+        />
+        <span class="slider" aria-hidden="true"></span>
       </label>
     </header>
 
@@ -44,8 +50,8 @@
           <span class="control-desc">Removes Shorts from expanded, mini, and mobile navigation</span>
         </div>
         <span class="switch">
-          <input type="checkbox" id="toggle-sidebar" checked />
-          <span class="slider"></span>
+          <input type="checkbox" id="toggle-sidebar" role="switch" checked />
+          <span class="slider" aria-hidden="true"></span>
         </span>
       </label>
 
@@ -55,8 +61,8 @@
           <span class="control-desc">Removes Shorts reels, feed cards, search results, and channel tabs</span>
         </div>
         <span class="switch">
-          <input type="checkbox" id="toggle-feed" checked />
-          <span class="slider"></span>
+          <input type="checkbox" id="toggle-feed" role="switch" checked />
+          <span class="slider" aria-hidden="true"></span>
         </span>
       </label>
 
@@ -66,8 +72,8 @@
           <span class="control-desc">Removes Shorts entries from 3-dot popups, Create menu, and player menu</span>
         </div>
         <span class="switch">
-          <input type="checkbox" id="toggle-menus" checked />
-          <span class="slider"></span>
+          <input type="checkbox" id="toggle-menus" role="switch" checked />
+          <span class="slider" aria-hidden="true"></span>
         </span>
       </label>
 
@@ -77,15 +83,15 @@
           <span class="control-desc">Opens /shorts/ links in the standard YouTube video player</span>
         </div>
         <span class="switch">
-          <input type="checkbox" id="toggle-redirect" checked />
-          <span class="slider"></span>
+          <input type="checkbox" id="toggle-redirect" role="switch" checked />
+          <span class="slider" aria-hidden="true"></span>
         </span>
       </label>
     </main>
 
     <footer class="footer">
       <span id="tab-note">Changes apply immediately</span>
-      <span class="version">v1.0.0</span>
+      <span class="version" id="version-label">v1.1.0</span>
     </footer>
   </div>
 
