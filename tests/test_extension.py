@@ -247,6 +247,12 @@ class ChromeContentScriptTests(unittest.TestCase):
       <span aria-label="icon"></span>
       <a id="endpoint" title="Shorts"><yt-formatted-string class="title">Nav</yt-formatted-string></a>
     </ytd-guide-entry-renderer>
+    <ytd-guide-entry-renderer id="sb-shorts-no-href">
+      <a id="endpoint" role="link" title="Shorts"><yt-formatted-string class="title">Shorts</yt-formatted-string></a>
+    </ytd-guide-entry-renderer>
+    <ytd-mini-guide-entry-renderer id="sb-mini-shorts-inner-aria">
+      <a id="endpoint" aria-label="Shorts"></a>
+    </ytd-mini-guide-entry-renderer>
     <ytd-mini-guide-entry-renderer id="sb-mini-shorts" aria-label="Shorts">
       <a id="endpoint" href="/shorts" title="Shorts"><span class="title">Shorts</span></a>
     </ytd-mini-guide-entry-renderer>
@@ -347,6 +353,48 @@ class ChromeContentScriptTests(unittest.TestCase):
       <a href="/playables/game123">Playable Game</a>
     </ytd-rich-grid-slim-media>
 
+    <!-- Live Search: ytd-item-section-renderer with channel card (no /watch) + Shorts grid-shelf-view-model -->
+    <ytd-item-section-renderer id="item-sec-channel-plus-shorts">
+      <div id="contents">
+        <ytd-channel-renderer id="search-channel-card">
+          <a href="/@NickDiGiovanni">Nick DiGiovanni</a>
+        </ytd-channel-renderer>
+        <grid-shelf-view-model id="search-channel-shorts-shelf">
+          <yt-section-header-view-model>
+            <yt-shelf-header-layout>Shorts</yt-shelf-header-layout>
+          </yt-section-header-view-model>
+          <ytm-shorts-lockup-view-model-v2>
+            <a href="/shorts/nickShort12">Short</a>
+          </ytm-shorts-lockup-view-model-v2>
+        </grid-shelf-view-model>
+      </div>
+    </ytd-item-section-renderer>
+
+    <!-- Live Watch description false-positive trap (Video details uses yt-shelf-header-layout) -->
+    <ytd-structured-description-content-renderer>
+      <ytd-item-section-renderer id="desc-video-details">
+        <yt-linear-layout-view-model>
+          <yt-section-header-view-model>
+            <yt-shelf-header-layout>Video details</yt-shelf-header-layout>
+          </yt-section-header-view-model>
+        </yt-linear-layout-view-model>
+      </ytd-item-section-renderer>
+    </ytd-structured-description-content-renderer>
+
+    <!-- Live regular yt-lockup-view-model with non-Shorts badge-shape elements -->
+    <yt-lockup-view-model id="card-lockup-regular-badges">
+      <a href="/watch?v=regBadges12">Regular Video with Badges</a>
+      <yt-thumbnail-badge-view-model>
+        <badge-shape>8:11</badge-shape>
+      </yt-thumbnail-badge-view-model>
+      <yt-thumbnail-badge-view-model>
+        <badge-shape>New</badge-shape>
+      </yt-thumbnail-badge-view-model>
+      <yt-thumbnail-badge-view-model>
+        <badge-shape>CC</badge-shape>
+      </yt-thumbnail-badge-view-model>
+    </yt-lockup-view-model>
+
     <!-- Individual video cards (normal vs Short) -->
     <ytd-rich-item-renderer id="card-normal-video">
       <a href="/watch?v=regular1234">Regular Video</a>
@@ -402,6 +450,22 @@ class ChromeContentScriptTests(unittest.TestCase):
         <yt-list-item-view-model id="menu-preexisting-aria" aria-hidden="true">Show fewer Shorts</yt-list-item-view-model>
         <yt-list-item-view-model id="menu-duration-filter-in-sheet">Short (&lt; 4 min)</yt-list-item-view-model>
       </yt-sheet-view-model>
+
+      <!-- Live nested ViewModel 3-dot sheet menu -->
+      <tp-yt-iron-dropdown>
+        <yt-sheet-view-model>
+          <yt-contextual-sheet-layout>
+            <yt-list-view-model>
+              <yt-list-item-view-model id="live-menu-queue" role="presentation">
+                <button role="menuitem">Add to queue</button>
+              </yt-list-item-view-model>
+              <yt-list-item-view-model id="live-menu-remix" role="presentation">
+                <button role="menuitem">Remix into a Short</button>
+              </yt-list-item-view-model>
+            </yt-list-view-model>
+          </yt-contextual-sheet-layout>
+        </yt-sheet-view-model>
+      </tp-yt-iron-dropdown>
 
       <!-- Classic Polymer menu -->
       <ytd-menu-popup-renderer>
@@ -514,6 +578,8 @@ class ChromeContentScriptTests(unittest.TestCase):
       // 1. Sidebar checks
       assert('sidebar hides desktop Shorts', isHidden('sb-shorts'));
       assert('sidebar hides Shorts entry preceded by icon aria-label', isHidden('sb-shorts-preceded-icon'));
+      assert('sidebar hides live expanded Shorts entry without href', isHidden('sb-shorts-no-href'));
+      assert('sidebar hides live mini Shorts entry with inner endpoint aria-label', isHidden('sb-mini-shorts-inner-aria'));
       assert('sidebar hides mini Shorts', isHidden('sb-mini-shorts'));
       assert('sidebar hides mobile pivot Shorts', isHidden('sb-mobile-shorts'));
       assert('sidebar preserves Home', !isHidden('sb-home'));
@@ -550,6 +616,11 @@ class ChromeContentScriptTests(unittest.TestCase):
       assert('preserves mobile normal card', !isHidden('card-mobile-normal'));
       assert('hides ytd-rich-grid-slim-media with /shorts/ link', isHidden('slim-media-short'));
       assert('preserves ytd-rich-grid-slim-media Playable card', !isHidden('slim-media-playable'));
+      assert('preserves Search item-section with channel card and Shorts shelf', !isHidden('item-sec-channel-plus-shorts'));
+      assert('preserves Search channel card beside Shorts shelf', !isHidden('search-channel-card'));
+      assert('hides Search Shorts grid-shelf beside channel card', isHidden('search-channel-shorts-shelf'));
+      assert('preserves Watch description Video details section', !isHidden('desc-video-details'));
+      assert('preserves regular yt-lockup-view-model with non-Shorts badges', !isHidden('card-lockup-regular-badges'));
 
       // 4. Tabs & chips
       assert('preserves Videos tab', !isHidden('tab-videos'));
@@ -572,6 +643,8 @@ class ChromeContentScriptTests(unittest.TestCase):
       assert('preserves user playlist "Short Films" in add-to-playlist', !isHidden('playlist-short-films'));
       assert('preserves search filter "Short (< 4 minutes)"', !isHidden('filter-duration-short'));
       assert('preserves duration filter "Short (< 4 min)" in sheet', !isHidden('menu-duration-filter-in-sheet'));
+      assert('preserves live ViewModel menu item "Add to queue"', !isHidden('live-menu-queue'));
+      assert('hides live ViewModel menu item "Remix into a Short"', isHidden('live-menu-remix'));
 
       // 6. Polymer/Lit menu recycling + aria-hidden restoration
       const recycled = document.getElementById('menu-recycled');
@@ -588,7 +661,7 @@ class ChromeContentScriptTests(unittest.TestCase):
       assert('rejects message originating from a tab sender', sendMsgRaw({{ type: 'NOSHORTS_GET_STATS' }}, {{ id: 'noshorts-test-id', tab: {{ id: 1 }} }}) === null);
 
       const statsResp = sendMsg({{ type: 'NOSHORTS_GET_STATS' }});
-      assert('returns positive sidebar stats', statsResp && statsResp.stats.sidebar === 4, JSON.stringify(statsResp));
+      assert('returns positive sidebar stats', statsResp && statsResp.stats.sidebar === 6, JSON.stringify(statsResp));
       assert('returns positive feed stats', statsResp && statsResp.stats.feed >= 8, JSON.stringify(statsResp));
       assert('returns positive menu stats', statsResp && statsResp.stats.menus >= 3, JSON.stringify(statsResp));
 

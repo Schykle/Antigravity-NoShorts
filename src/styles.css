@@ -14,10 +14,10 @@
    ========================================================================== */
 
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) [data-noshorts-hidden="sidebar"],
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytd-guide-entry-renderer:has(> a#endpoint[title="Shorts"]),
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytd-guide-entry-renderer:has(a#endpoint[title="Shorts"], a[title="Shorts"]),
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytd-guide-entry-renderer:has(a[href="/shorts"], a[href^="/shorts/"], a[href^="/shorts?"]),
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytd-mini-guide-entry-renderer[aria-label="Shorts"],
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytd-mini-guide-entry-renderer:has(a#endpoint[title="Shorts"], a[href="/shorts"], a[href^="/shorts/"], a[href^="/shorts?"]),
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytd-mini-guide-entry-renderer:has(a#endpoint[title="Shorts"], a#endpoint[aria-label="Shorts"], a[href="/shorts"], a[href^="/shorts/"], a[href^="/shorts?"]),
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-sidebar="off"]) ytm-pivot-bar-item-renderer:has(.pivot-shorts, [aria-label="Shorts"]) {
   display: none !important;
 }

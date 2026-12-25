@@ -321,7 +321,7 @@
     }
 
     const headings = shelf.querySelectorAll(
-      '#title, #title-text, h2, .yt-shelf-header-layout__title'
+      '#title, #title-text, h2, .yt-shelf-header-layout__title, .ytShelfHeaderLayoutTitle, yt-shelf-header-layout'
     );
     for (const heading of headings) {
       // Skip titles belonging to individual video cards inside the shelf
@@ -393,9 +393,18 @@
         const contents = itemSection.querySelector(':scope > #contents');
         if (contents && shelf.parentElement === contents) {
           evaluatedWrappers.add(itemSection);
-          const state = itemSectionStates.get(itemSection) || { hasMatch: false, hasNonMatch: false };
-          if (match) state.hasMatch = true;
-          else state.hasNonMatch = true;
+          const state = itemSectionStates.get(itemSection) || {
+            hasMatch: false,
+            hasNonMatch: false,
+            matchCount: 0,
+            container: contents,
+          };
+          if (match) {
+            state.hasMatch = true;
+            state.matchCount += 1;
+          } else {
+            state.hasNonMatch = true;
+          }
           itemSectionStates.set(itemSection, state);
         }
       }
@@ -403,16 +412,36 @@
       const mobileItemSection = shelf.closest('ytm-item-section-renderer');
       if (mobileItemSection && shelf.parentElement === mobileItemSection) {
         evaluatedWrappers.add(mobileItemSection);
-        const state = mobileItemSectionStates.get(mobileItemSection) || { hasMatch: false, hasNonMatch: false };
-        if (match) state.hasMatch = true;
-        else state.hasNonMatch = true;
+        const state = mobileItemSectionStates.get(mobileItemSection) || {
+          hasMatch: false,
+          hasNonMatch: false,
+          matchCount: 0,
+          container: mobileItemSection,
+        };
+        if (match) {
+          state.hasMatch = true;
+          state.matchCount += 1;
+        } else {
+          state.hasNonMatch = true;
+        }
         mobileItemSectionStates.set(mobileItemSection, state);
       }
     }
 
-    for (const wrapperStates of [sectionStates, itemSectionStates, mobileItemSectionStates]) {
+    for (const [section, state] of sectionStates.entries()) {
+      const hideSection = state.hasMatch && !state.hasNonMatch && !hasRegularWatchHref(section);
+      evaluateElement(section, 'feed', hideSection);
+    }
+
+    for (const wrapperStates of [itemSectionStates, mobileItemSectionStates]) {
       for (const [wrapper, state] of wrapperStates.entries()) {
-        const hideWrapper = state.hasMatch && !state.hasNonMatch && !hasRegularWatchHref(wrapper);
+        const allChildrenAreShortsShelves =
+          state.container && state.matchCount === state.container.children.length;
+        const hideWrapper =
+          state.hasMatch &&
+          !state.hasNonMatch &&
+          allChildrenAreShortsShelves &&
+          !hasRegularWatchHref(wrapper);
         evaluateElement(wrapper, 'feed', hideWrapper);
       }
     }
@@ -520,13 +549,10 @@
     }
 
     // 3b. Generic list/link view-models ONLY inside actual popup/sheet/menu containers
-    //     (never touch playlists, search filters, or normal page lists!)
-    const containers = root.querySelectorAll(MENU_CONTAINER_SELECTOR);
-    for (const container of containers) {
-      const items = container.querySelectorAll('yt-list-item-view-model, ytd-compact-link-renderer');
-      for (const item of items) {
-        evaluateElement(item, 'menus', isShortsMenuItem(item));
-      }
+    //     (single deduplicated query so nested containers are never scanned multiple times)
+    const menuViewModelSelector = `:is(${MENU_CONTAINER_SELECTOR}) :is(yt-list-item-view-model, ytd-compact-link-renderer)`;
+    for (const item of root.querySelectorAll(menuViewModelSelector)) {
+      evaluateElement(item, 'menus', isShortsMenuItem(item));
     }
 
     // 3c. Standalone tp-yt-paper-item inside popup menus (not already wrapped by a menu renderer)
@@ -904,7 +930,7 @@
     // Re-scan when a 3-dot menu button or topbar menu button is clicked
     if (
       target.closest(
-        'ytd-menu-renderer, yt-icon-button, button[aria-haspopup], ytd-topbar-menu-button-renderer, .ytp-button'
+        'ytd-menu-renderer, yt-icon-button, button-view-model, yt-button-shape, button[aria-haspopup], button[aria-label="More actions"], ytd-topbar-menu-button-renderer, .ytp-button'
       )
     ) {
       setTimeout(() => scheduleScan(true), 0);
