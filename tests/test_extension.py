@@ -93,6 +93,7 @@ class StaticAndMV3Tests(unittest.TestCase):
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 
         self.assertEqual(manifest.get("manifest_version"), 3)
+        self.assertEqual(manifest.get("version"), "1.1.1")
         self.assertNotIn("browser_action", manifest)
         self.assertNotIn("page_action", manifest)
         self.assertNotIn("background", manifest)  # Extension needs no SW
@@ -216,6 +217,11 @@ class StaticAndMV3Tests(unittest.TestCase):
         self.assertIn("color-scheme:", css)
         self.assertIn("prefers-reduced-motion", css)
 
+    def test_gitignore_excludes_python_cache(self):
+        gitignore = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        self.assertIn("__pycache__/", gitignore)
+        self.assertIn("*.py[cod]", gitignore)
+
 
 class ChromeContentScriptTests(unittest.TestCase):
     def test_content_script_and_styles_in_real_chrome(self):
@@ -236,6 +242,10 @@ class ChromeContentScriptTests(unittest.TestCase):
     </ytd-guide-entry-renderer>
     <ytd-guide-entry-renderer id="sb-shorts">
       <a id="endpoint" href="/shorts" title="Shorts"><yt-formatted-string class="title">Shorts</yt-formatted-string></a>
+    </ytd-guide-entry-renderer>
+    <ytd-guide-entry-renderer id="sb-shorts-preceded-icon">
+      <span aria-label="icon"></span>
+      <a id="endpoint" title="Shorts"><yt-formatted-string class="title">Nav</yt-formatted-string></a>
     </ytd-guide-entry-renderer>
     <ytd-mini-guide-entry-renderer id="sb-mini-shorts" aria-label="Shorts">
       <a id="endpoint" href="/shorts" title="Shorts"><span class="title">Shorts</span></a>
@@ -303,6 +313,39 @@ class ChromeContentScriptTests(unittest.TestCase):
       <h2 id="title">Shorts</h2>
       <ytm-shorts-lockup-view-model><a href="/shorts/chanShort12">Chan Short</a></ytm-shorts-lockup-view-model>
     </ytd-shelf-renderer>
+
+    <!-- ytd-rich-shelf-renderer WITHOUT is-shorts attribute containing only Shorts -->
+    <ytd-rich-section-renderer id="sec-rich-shelf-no-attr">
+      <ytd-rich-shelf-renderer id="rich-shelf-no-attr">
+        <ytm-shorts-lockup-view-model-v2><a href="/shorts/noAttrShrt1">No Attr Short</a></ytm-shorts-lockup-view-model-v2>
+      </ytd-rich-shelf-renderer>
+    </ytd-rich-section-renderer>
+
+    <!-- Normal shelf containing a regular video whose h2 title is literally "Shorts" -->
+    <ytd-shelf-renderer id="shelf-regular-titled-shorts">
+      <h2 id="shelf-heading-featured">Featured</h2>
+      <ytd-video-renderer id="card-video-titled-shorts">
+        <a href="/watch?v=shortsDoc12"><h2>Shorts</h2></a>
+      </ytd-video-renderer>
+    </ytd-shelf-renderer>
+
+    <!-- ytd-item-section-renderer with a nested reel shelf inside a non-direct wrapper alongside a regular video -->
+    <ytd-item-section-renderer id="item-sec-nested-reel">
+      <div id="contents">
+        <div id="item-sec-nested-wrapper">
+          <ytd-video-renderer id="item-sec-nested-regular"><a href="/watch?v=nestedReg12">Regular</a></ytd-video-renderer>
+          <ytd-reel-shelf-renderer id="item-sec-nested-reel-shelf"><a href="/shorts/nestedShrt1">Nested Reel</a></ytd-reel-shelf-renderer>
+        </div>
+      </div>
+    </ytd-item-section-renderer>
+
+    <!-- ytd-rich-grid-slim-media: Shorts vs Playables -->
+    <ytd-rich-grid-slim-media id="slim-media-short">
+      <a href="/shorts/slimShort12">Slim Short</a>
+    </ytd-rich-grid-slim-media>
+    <ytd-rich-grid-slim-media id="slim-media-playable">
+      <a href="/playables/game123">Playable Game</a>
+    </ytd-rich-grid-slim-media>
 
     <!-- Individual video cards (normal vs Short) -->
     <ytd-rich-item-renderer id="card-normal-video">
@@ -458,11 +501,19 @@ class ChromeContentScriptTests(unittest.TestCase):
         }}
         return resp;
       }}
+      function sendMsgRaw(msg, sender) {{
+        let resp = null;
+        for (const fn of messageListeners) {{
+          fn(msg, sender, (r) => {{ resp = r; }});
+        }}
+        return resp;
+      }}
 
       await waitFrames(4);
 
       // 1. Sidebar checks
       assert('sidebar hides desktop Shorts', isHidden('sb-shorts'));
+      assert('sidebar hides Shorts entry preceded by icon aria-label', isHidden('sb-shorts-preceded-icon'));
       assert('sidebar hides mini Shorts', isHidden('sb-mini-shorts'));
       assert('sidebar hides mobile pivot Shorts', isHidden('sb-mobile-shorts'));
       assert('sidebar preserves Home', !isHidden('sb-home'));
@@ -473,6 +524,13 @@ class ChromeContentScriptTests(unittest.TestCase):
       assert('hides pure Shorts shelf', isHidden('shelf-shorts'));
       assert('hides pure Shorts grid-shelf-view-model wrapper', isHidden('item-sec-shorts-grid'));
       assert('hides channel ytd-shelf-renderer Shorts', isHidden('channel-shorts-shelf'));
+      assert('hides ytd-rich-shelf-renderer without is-shorts attr', isHidden('rich-shelf-no-attr'));
+      assert('hides section wrapping ytd-rich-shelf-renderer without is-shorts attr', isHidden('sec-rich-shelf-no-attr'));
+      assert('preserves normal shelf containing video titled "Shorts"', !isHidden('shelf-regular-titled-shorts'));
+      assert('preserves regular video titled "Shorts"', !isHidden('card-video-titled-shorts'));
+      assert('preserves item-section-renderer with nested reel shelf and regular video', !isHidden('item-sec-nested-reel'));
+      assert('preserves regular video beside nested reel shelf', !isHidden('item-sec-nested-regular'));
+      assert('hides nested reel shelf inside item-section-renderer', isHidden('item-sec-nested-reel-shelf'));
 
       assert('preserves mixed grid-shelf-view-model container', !isHidden('grid-shelf-mixed'));
       assert('preserves mixed item-section-renderer wrapper', !isHidden('item-sec-mixed'));
@@ -490,6 +548,8 @@ class ChromeContentScriptTests(unittest.TestCase):
       assert('hides lockup card with Shorts badge', isHidden('card-lockup-badge-short'));
       assert('hides mobile Short card with data-style=SHORTS', isHidden('card-mobile-short'));
       assert('preserves mobile normal card', !isHidden('card-mobile-normal'));
+      assert('hides ytd-rich-grid-slim-media with /shorts/ link', isHidden('slim-media-short'));
+      assert('preserves ytd-rich-grid-slim-media Playable card', !isHidden('slim-media-playable'));
 
       // 4. Tabs & chips
       assert('preserves Videos tab', !isHidden('tab-videos'));
@@ -523,9 +583,12 @@ class ChromeContentScriptTests(unittest.TestCase):
       // 7. Stats & sender validation
       const unauthorizedResp = sendMsg({{ type: 'NOSHORTS_GET_STATS' }}, {{ id: 'evil-ext-id' }});
       assert('rejects message from unknown sender ID', unauthorizedResp === null);
+      assert('rejects message with undefined sender', sendMsgRaw({{ type: 'NOSHORTS_GET_STATS' }}, undefined) === null);
+      assert('rejects message with missing sender.id', sendMsgRaw({{ type: 'NOSHORTS_GET_STATS' }}, {{}}) === null);
+      assert('rejects message originating from a tab sender', sendMsgRaw({{ type: 'NOSHORTS_GET_STATS' }}, {{ id: 'noshorts-test-id', tab: {{ id: 1 }} }}) === null);
 
       const statsResp = sendMsg({{ type: 'NOSHORTS_GET_STATS' }});
-      assert('returns positive sidebar stats', statsResp && statsResp.stats.sidebar === 3, JSON.stringify(statsResp));
+      assert('returns positive sidebar stats', statsResp && statsResp.stats.sidebar === 4, JSON.stringify(statsResp));
       assert('returns positive feed stats', statsResp && statsResp.stats.feed >= 8, JSON.stringify(statsResp));
       assert('returns positive menu stats', statsResp && statsResp.stats.menus >= 3, JSON.stringify(statsResp));
 
@@ -581,9 +644,20 @@ class ChromeContentScriptTests(unittest.TestCase):
         assert('preserves query params and hash on redirect', api.computeShortsRedirectUrl('https://www.youtube.com/shorts/dQw4w9WgXcQ?t=15&feature=share#comments', 'https://www.youtube.com') === '/watch?t=15&feature=share&v=dQw4w9WgXcQ#comments');
         assert('redirects trailing-slash Short ID', api.computeShortsRedirectUrl('https://m.youtube.com/shorts/dQw4w9WgXcQ/', 'https://m.youtube.com') === '/watch?v=dQw4w9WgXcQ');
         assert('redirects bare /shorts hub to /', api.computeShortsRedirectUrl('https://www.youtube.com/shorts/', 'https://www.youtube.com') === '/');
+        assert('redirects official https://youtube.com Short link from www', api.computeShortsRedirectUrl('https://youtube.com/shorts/dQw4w9WgXcQ?si=xyz', 'https://www.youtube.com') === '/watch?si=xyz&v=dQw4w9WgXcQ');
+        assert('redirects official https://m.youtube.com Short link from www', api.computeShortsRedirectUrl('https://m.youtube.com/shorts/dQw4w9WgXcQ', 'https://www.youtube.com') === '/watch?v=dQw4w9WgXcQ');
+        assert('rejects http:// downgrade YouTube Short link from https', api.computeShortsRedirectUrl('http://youtube.com/shorts/dQw4w9WgXcQ', 'https://www.youtube.com') === null);
+        assert('rejects protocol-relative external Short URL', api.computeShortsRedirectUrl('//evil.example/shorts/dQw4w9WgXcQ', 'https://www.youtube.com') === null);
+        assert('rejects spoofed domain evil-youtube.com redirect', api.computeShortsRedirectUrl('https://evil-youtube.com/shorts/dQw4w9WgXcQ', 'https://www.youtube.com') === null);
         assert('does NOT redirect non-video subpath /shorts/subscriptions', api.computeShortsRedirectUrl('https://www.youtube.com/shorts/subscriptions', 'https://www.youtube.com') === null);
         assert('does NOT redirect channel /@user/shorts', api.computeShortsRedirectUrl('https://www.youtube.com/@ChannelName/shorts', 'https://www.youtube.com') === null);
         assert('blocks cross-origin open redirect', api.computeShortsRedirectUrl('https://evil.example/shorts/dQw4w9WgXcQ', 'https://www.youtube.com') === null);
+
+        // 9b. Polymer yt-navigate-start detail URL extraction
+        assert('extracts direct detail.url', api.extractNavigateTargetUrl({{ url: '/shorts/dQw4w9WgXcQ' }}) === '/shorts/dQw4w9WgXcQ');
+        assert('extracts webCommandMetadata.url', api.extractNavigateTargetUrl({{ endpoint: {{ commandMetadata: {{ webCommandMetadata: {{ url: '/shorts/dQw4w9WgXcQ' }} }} }} }}) === '/shorts/dQw4w9WgXcQ');
+        assert('extracts reelWatchEndpoint.videoId', api.extractNavigateTargetUrl({{ endpoint: {{ reelWatchEndpoint: {{ videoId: 'dQw4w9WgXcQ' }} }} }}) === '/shorts/dQw4w9WgXcQ');
+        assert('rejects invalid non-11-char reelWatchEndpoint.videoId', api.extractNavigateTargetUrl({{ endpoint: {{ reelWatchEndpoint: {{ videoId: 'short' }} }} }}) === undefined);
 
         // 10. Performance: player style & time-display mutations must NOT trigger scans
         const scansBefore = api.getScanCount();
@@ -597,6 +671,17 @@ class ChromeContentScriptTests(unittest.TestCase):
         await waitFrames(3);
         const scansAfter = api.getScanCount();
         assert('player progress style & timer mutations do NOT trigger scans', scansAfter === scansBefore, `before=${{scansBefore}} after=${{scansAfter}}`);
+
+        // 11. Extension context invalidation disconnects MutationObserver
+        const scansBeforeInv = api.getScanCount();
+        delete window.chrome.runtime.id;
+        const dummy = document.createElement('div');
+        dummy.textContent = 'after invalidation';
+        document.body.appendChild(dummy);
+        await new Promise(r => setTimeout(r, 200));
+        await waitFrames(3);
+        const scansAfterInv = api.getScanCount();
+        assert('invalidated context disconnects MutationObserver (no new scans)', scansAfterInv === scansBeforeInv, `before=${{scansBeforeInv}} after=${{scansAfterInv}}`);
       }}
 
       }} catch (err) {{
@@ -630,6 +715,7 @@ class ChromePopupTests(unittest.TestCase):
   window.addEventListener('unhandledrejection', e => __errors.push(String(e.reason)));
 
   let __tabMode = 'youtube';
+  const __sendDelays = [];
   const __storage = {{
     enabled: true,
     hideSidebar: true,
@@ -671,6 +757,10 @@ class ChromePopupTests(unittest.TestCase):
         const sb = active && (msg.settings ? msg.settings.hideSidebar : __storage.hideSidebar) ? 2 : 0;
         const fd = active && (msg.settings ? msg.settings.hideFeed : __storage.hideFeed) ? 7 : 0;
         const mn = active && (msg.settings ? msg.settings.hideContextMenus : __storage.hideContextMenus) ? 1 : 0;
+        const delay = __sendDelays.length > 0 ? __sendDelays.shift() : 0;
+        if (delay > 0) {{
+          await new Promise(r => setTimeout(r, delay));
+        }}
         return {{ stats: {{ sidebar: sb, feed: fd, menus: mn }} }};
       }},
     }},
@@ -744,6 +834,27 @@ class ChromePopupTests(unittest.TestCase):
       __storageListeners.forEach(fn => fn({{ hideFeed: {{ oldValue: false, newValue: true }} }}, 'sync'));
       await sleep(30);
       assert('external storage change updates checkbox', document.getElementById('toggle-feed').checked === true);
+
+      // 6. Rapid double toggle ignores stale out-of-order response
+      __tabMode = 'youtube';
+      __storage.hideSidebar = true;
+      __storage.hideFeed = true;
+      __storageListeners.forEach(fn => fn({{ hideSidebar: {{ oldValue: false, newValue: true }} }}, 'sync'));
+      await sleep(40);
+      __sendDelays.push(150, 10);
+      feedToggle.checked = false;
+      feedToggle.dispatchEvent(new Event('change'));
+      feedToggle.checked = true;
+      feedToggle.dispatchEvent(new Event('change'));
+      await sleep(260);
+      assert('rapid double toggle ignores stale first response', document.getElementById('stat-feed').textContent === '7', 'got: ' + document.getElementById('stat-feed').textContent);
+
+      // 7. External storage.onChanged turning enabled=false refreshes stats and tab note
+      __storage.enabled = false;
+      __storageListeners.forEach(fn => fn({{ enabled: {{ oldValue: true, newValue: false }} }}, 'sync'));
+      await sleep(60);
+      assert('external pause refreshes tab note to paused', document.getElementById('tab-note').textContent === 'NoShorts is paused', 'got: ' + document.getElementById('tab-note').textContent);
+      assert('external pause refreshes stats to 0', document.getElementById('stat-feed').textContent === '0', 'got: ' + document.getElementById('stat-feed').textContent);
 
       assert('zero uncaught errors or promise rejections', __errors.length === 0, JSON.stringify(__errors));
 

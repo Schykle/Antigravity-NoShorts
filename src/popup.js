@@ -28,6 +28,7 @@
   };
 
   let currentSettings = { ...DEFAULT_SETTINGS };
+  let statsRequestSeq = 0;
 
   function sanitizeSettings(raw) {
     const next = { ...DEFAULT_SETTINGS };
@@ -114,11 +115,14 @@
   }
 
   async function queryActiveTabStats() {
+    const seq = ++statsRequestSeq;
     const response = await sendToActiveTab({ type: 'NOSHORTS_GET_STATS' });
+    if (seq !== statsRequestSeq) return;
     renderStats(response?.stats ?? null);
   }
 
   async function handleToggleChange(key, checked) {
+    const seq = ++statsRequestSeq;
     const nextSettings = { ...currentSettings, [key]: checked };
     renderSettings(nextSettings);
 
@@ -133,6 +137,7 @@
       type: 'NOSHORTS_APPLY_SETTINGS',
       settings: nextSettings,
     });
+    if (seq !== statsRequestSeq) return;
     renderStats(response?.stats ?? null);
   }
 
@@ -162,13 +167,18 @@
         const updated = { ...currentSettings };
         let changed = false;
         for (const [key, change] of Object.entries(changes)) {
-          if (key in DEFAULT_SETTINGS && typeof change?.newValue === 'boolean') {
+          if (
+            key in DEFAULT_SETTINGS &&
+            typeof change?.newValue === 'boolean' &&
+            change.newValue !== currentSettings[key]
+          ) {
             updated[key] = change.newValue;
             changed = true;
           }
         }
         if (changed) {
           renderSettings(updated);
+          queryActiveTabStats();
         }
       });
     }

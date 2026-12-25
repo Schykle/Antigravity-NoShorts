@@ -34,7 +34,7 @@ html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytd-re
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) reel-shelf-view-model,
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) ytm-reel-shelf-renderer,
 /* View-model & channel shelves that contain Shorts and NO regular /watch videos (preserves mixed shelves) */
-html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) :is(grid-shelf-view-model, ytd-shelf-renderer):has(
+html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) :is(grid-shelf-view-model, ytd-shelf-renderer, ytd-rich-shelf-renderer):has(
   ytm-shorts-lockup-view-model,
   ytm-shorts-lockup-view-model-v2,
   shorts-lockup-view-model,
@@ -50,7 +50,7 @@ html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) :is(yt
   ytd-reel-shelf-renderer,
   ytm-reel-shelf-renderer,
   reel-shelf-view-model,
-  grid-shelf-view-model :is(
+  :is(grid-shelf-view-model, ytd-rich-shelf-renderer) :is(
     ytm-shorts-lockup-view-model,
     ytm-shorts-lockup-view-model-v2,
     shorts-lockup-view-model,
@@ -75,6 +75,7 @@ html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) .short
 /* Individual Shorts items in feeds, grids, search, watch sidebar, and mobile web */
 html:not([data-noshorts-disabled="true"]):not([data-noshorts-feed="off"]) :is(
   ytd-rich-item-renderer,
+  ytd-rich-grid-slim-media,
   ytd-video-renderer,
   ytd-grid-video-renderer,
   ytd-compact-video-renderer,
