@@ -15,8 +15,27 @@
   const SHORTS_SHELF_TITLE_RE = /^(?:shorts|shorts\s+remixing\b.*|trending\s+shorts)$/i;
   const DURATION_FILTER_RE = /(?:<\s*\d+\s*min|\bunder\s+\d+\s*min)/i;
   const SHORTS_HREF_RE = /^(?:https?:\/\/(?:www\.|m\.)?youtube\.com)?\/shorts(?:\/|\?|$)/i;
+  const SHORTS_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
   const SHORTS_PATH_ID_RE = /^\/shorts\/([A-Za-z0-9_-]{11})(?:\/)?$/;
   const SHORTS_HUB_PATH_RE = /^\/shorts\/?$/;
+
+  const ALLOWED_YOUTUBE_ORIGINS = new Set([
+    'https://www.youtube.com',
+    'https://m.youtube.com',
+    'https://youtube.com',
+  ]);
+
+  const CARD_SELECTOR = [
+    'ytd-rich-item-renderer',
+    'ytd-rich-grid-slim-media',
+    'ytd-video-renderer',
+    'ytd-grid-video-renderer',
+    'ytd-compact-video-renderer',
+    'yt-lockup-view-model',
+    'ytm-rich-item-renderer',
+    'ytm-video-with-context-renderer',
+    'ytm-compact-video-renderer',
+  ].join(', ');
 
   const SHORTS_LOCKUP_SELECTOR = [
     'ytd-reel-item-renderer',
@@ -71,6 +90,22 @@
     } catch {
       return false;
     }
+  }
+
+  const startedWithChromeRuntime = isExtensionContextValid();
+
+  function cleanupIfInvalidated() {
+    if (!startedWithChromeRuntime || isExtensionContextValid()) return false;
+    if (observer) {
+      observer.disconnect();
+      observer = null;
+    }
+    if (throttleTimer !== null) {
+      clearTimeout(throttleTimer);
+      throttleTimer = null;
+    }
+    scanScheduled = false;
+    return true;
   }
 
   function sanitizeSettings(raw) {
@@ -208,9 +243,7 @@
       'a[href^="/watch"], a[href^="https://www.youtube.com/watch"], a[href^="https://m.youtube.com/watch"], a[href^="https://youtube.com/watch"]'
     );
     for (const link of watchLinks) {
-      const card = link.closest(
-        'ytd-rich-item-renderer, ytd-video-renderer, ytd-grid-video-renderer, ytd-compact-video-renderer, yt-lockup-view-model, ytm-rich-item-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer'
-      );
+      const card = link.closest(CARD_SELECTOR);
       if (!card || !card.querySelector(SHORTS_BADGE_SELECTOR)) {
         return true;
       }
@@ -232,8 +265,8 @@
     const ariaLabel = (el.getAttribute('aria-label') || '').trim();
     if (EXACT_SHORTS_RE.test(ariaLabel)) return true;
 
-    const endpoint = el.querySelector('a#endpoint, a[title], [aria-label]');
-    if (endpoint) {
+    const endpoints = el.querySelectorAll('a#endpoint, a[title], [aria-label]');
+    for (const endpoint of endpoints) {
       const titleAttr = (endpoint.getAttribute('title') || '').trim();
       const epAria = (endpoint.getAttribute('aria-label') || '').trim();
       if (EXACT_SHORTS_RE.test(titleAttr) || EXACT_SHORTS_RE.test(epAria)) {
@@ -287,11 +320,15 @@
       return true;
     }
 
-    const heading = shelf.querySelector(
-      '#title, #title-text, h2, .yt-shelf-header-layout__title'
+    const headings = shelf.querySelectorAll(
+      '#title, #title-text, h2, .yt-shelf-header-layout__title, .ytShelfHeaderLayoutTitle, yt-shelf-header-layout'
     );
-    if (heading && SHORTS_SHELF_TITLE_RE.test(getNormalizedText(heading))) {
-      return true;
+    for (const heading of headings) {
+      // Skip titles belonging to individual video cards inside the shelf
+      if (heading.closest(CARD_SELECTOR)) continue;
+      if (SHORTS_SHELF_TITLE_RE.test(getNormalizedText(heading))) {
+        return true;
+      }
     }
 
     // For generic shelves (grid-shelf-view-model, ytd-rich-shelf-renderer, ytd-shelf-renderer),
@@ -332,6 +369,8 @@
     ].join(', ');
 
     const sectionStates = new Map();
+    const itemSectionStates = new Map();
+    const mobileItemSectionStates = new Map();
     const evaluatedWrappers = new Set();
 
     for (const shelf of root.querySelectorAll(shelfSelectors)) {
@@ -351,27 +390,60 @@
 
       const itemSection = shelf.closest('ytd-item-section-renderer');
       if (itemSection) {
-        evaluatedWrappers.add(itemSection);
         const contents = itemSection.querySelector(':scope > #contents');
-        const isSoleShortsShelf = Boolean(
-          match && contents && contents.children.length === 1 && contents.contains(shelf)
-        );
-        evaluateElement(itemSection, 'feed', isSoleShortsShelf);
+        if (contents && shelf.parentElement === contents) {
+          evaluatedWrappers.add(itemSection);
+          const state = itemSectionStates.get(itemSection) || {
+            hasMatch: false,
+            hasNonMatch: false,
+            matchCount: 0,
+            container: contents,
+          };
+          if (match) {
+            state.hasMatch = true;
+            state.matchCount += 1;
+          } else {
+            state.hasNonMatch = true;
+          }
+          itemSectionStates.set(itemSection, state);
+        }
       }
 
       const mobileItemSection = shelf.closest('ytm-item-section-renderer');
-      if (mobileItemSection) {
+      if (mobileItemSection && shelf.parentElement === mobileItemSection) {
         evaluatedWrappers.add(mobileItemSection);
-        const isSoleMobileShortsShelf = Boolean(
-          match && mobileItemSection.children.length === 1 && mobileItemSection.contains(shelf)
-        );
-        evaluateElement(mobileItemSection, 'feed', isSoleMobileShortsShelf);
+        const state = mobileItemSectionStates.get(mobileItemSection) || {
+          hasMatch: false,
+          hasNonMatch: false,
+          matchCount: 0,
+          container: mobileItemSection,
+        };
+        if (match) {
+          state.hasMatch = true;
+          state.matchCount += 1;
+        } else {
+          state.hasNonMatch = true;
+        }
+        mobileItemSectionStates.set(mobileItemSection, state);
       }
     }
 
     for (const [section, state] of sectionStates.entries()) {
       const hideSection = state.hasMatch && !state.hasNonMatch && !hasRegularWatchHref(section);
       evaluateElement(section, 'feed', hideSection);
+    }
+
+    for (const wrapperStates of [itemSectionStates, mobileItemSectionStates]) {
+      for (const [wrapper, state] of wrapperStates.entries()) {
+        const allChildrenAreShortsShelves =
+          state.container && state.matchCount === state.container.children.length;
+        const hideWrapper =
+          state.hasMatch &&
+          !state.hasNonMatch &&
+          allChildrenAreShortsShelves &&
+          !hasRegularWatchHref(wrapper);
+        evaluateElement(wrapper, 'feed', hideWrapper);
+      }
     }
 
     // Restore any previously hidden wrapper sections recycled without Shorts shelves
@@ -388,18 +460,7 @@
     }
 
     // 2b. Individual Shorts cards across feeds, search, subscriptions, watch sidebar, and mobile web
-    const cardSelectors = [
-      'ytd-rich-item-renderer',
-      'ytd-video-renderer',
-      'ytd-grid-video-renderer',
-      'ytd-compact-video-renderer',
-      'yt-lockup-view-model',
-      'ytm-rich-item-renderer',
-      'ytm-video-with-context-renderer',
-      'ytm-compact-video-renderer',
-    ].join(', ');
-
-    for (const card of root.querySelectorAll(cardSelectors)) {
+    for (const card of root.querySelectorAll(CARD_SELECTOR)) {
       evaluateElement(card, 'feed', isShortsVideoCard(card));
     }
 
@@ -488,13 +549,10 @@
     }
 
     // 3b. Generic list/link view-models ONLY inside actual popup/sheet/menu containers
-    //     (never touch playlists, search filters, or normal page lists!)
-    const containers = root.querySelectorAll(MENU_CONTAINER_SELECTOR);
-    for (const container of containers) {
-      const items = container.querySelectorAll('yt-list-item-view-model, ytd-compact-link-renderer');
-      for (const item of items) {
-        evaluateElement(item, 'menus', isShortsMenuItem(item));
-      }
+    //     (single deduplicated query so nested containers are never scanned multiple times)
+    const menuViewModelSelector = `:is(${MENU_CONTAINER_SELECTOR}) :is(yt-list-item-view-model, ytd-compact-link-renderer)`;
+    for (const item of root.querySelectorAll(menuViewModelSelector)) {
+      evaluateElement(item, 'menus', isShortsMenuItem(item));
     }
 
     // 3c. Standalone tp-yt-paper-item inside popup menus (not already wrapped by a menu renderer)
@@ -537,8 +595,11 @@
       return null;
     }
 
-    // Strictly enforce same-origin to prevent any open-redirect vector
-    if (parsed.origin !== currentOrigin) return null;
+    // Strictly enforce same-origin or official HTTPS YouTube origins to block open redirects and downgrades
+    const isAllowedOrigin =
+      parsed.origin === currentOrigin ||
+      (parsed.protocol === 'https:' && ALLOWED_YOUTUBE_ORIGINS.has(parsed.origin));
+    if (!isAllowedOrigin) return null;
 
     const idMatch = parsed.pathname.match(SHORTS_PATH_ID_RE);
     if (idMatch) {
@@ -553,6 +614,25 @@
     }
 
     return null;
+  }
+
+  /**
+   * Extract navigation target URL from YouTube Polymer yt-navigate-start event detail.
+   */
+  function extractNavigateTargetUrl(detail) {
+    if (!detail || typeof detail !== 'object') return undefined;
+    if (typeof detail.url === 'string' && detail.url.length > 0) {
+      return detail.url;
+    }
+    const webUrl = detail.endpoint?.commandMetadata?.webCommandMetadata?.url;
+    if (typeof webUrl === 'string' && webUrl.length > 0) {
+      return webUrl;
+    }
+    const reelVideoId = detail.endpoint?.reelWatchEndpoint?.videoId;
+    if (typeof reelVideoId === 'string' && SHORTS_VIDEO_ID_RE.test(reelVideoId)) {
+      return `/shorts/${reelVideoId}`;
+    }
+    return undefined;
   }
 
   function pauseAllVideos() {
@@ -587,6 +667,7 @@
 
   function runFullScan() {
     scanScheduled = false;
+    if (cleanupIfInvalidated()) return;
     lastScanTime = performance.now();
     scanCount += 1;
 
@@ -661,6 +742,7 @@
   function startObserver() {
     if (observer) return;
     observer = new MutationObserver((mutations) => {
+      if (cleanupIfInvalidated()) return;
       let relevant = false;
       for (const m of mutations) {
         if (isIgnoredMutationTarget(m.target)) continue;
@@ -763,8 +845,8 @@
     if (!isExtensionContextValid() || !chrome.runtime.onMessage) return;
 
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-      // Defense-in-depth: only accept messages from our own extension
-      if (sender && sender.id && sender.id !== chrome.runtime.id) {
+      // Defense-in-depth: accept messages only from extension pages (popup), never tabs or other extensions
+      if (!sender || sender.id !== chrome.runtime.id || sender.tab) {
         return;
       }
       if (!msg || typeof msg !== 'object') return;
@@ -785,7 +867,7 @@
 
   // YouTube desktop & mobile SPA navigation hooks
   window.addEventListener('yt-navigate-start', (ev) => {
-    const targetUrl = typeof ev?.detail?.url === 'string' ? ev.detail.url : undefined;
+    const targetUrl = extractNavigateTargetUrl(ev?.detail);
     maybeRedirectShortsUrl(targetUrl);
     scheduleScan(true);
   });
@@ -848,7 +930,7 @@
     // Re-scan when a 3-dot menu button or topbar menu button is clicked
     if (
       target.closest(
-        'ytd-menu-renderer, yt-icon-button, button[aria-haspopup], ytd-topbar-menu-button-renderer, .ytp-button'
+        'ytd-menu-renderer, yt-icon-button, button-view-model, yt-button-shape, button[aria-haspopup], button[aria-label="More actions"], ytd-topbar-menu-button-renderer, .ytp-button'
       )
     ) {
       setTimeout(() => scheduleScan(true), 0);
@@ -860,6 +942,7 @@
   if (window.__NOSHORTS_TEST_MODE__ === true) {
     window.__NOSHORTS_TEST_API__ = Object.freeze({
       computeShortsRedirectUrl,
+      extractNavigateTargetUrl,
       getScanCount: () => scanCount,
     });
   }
